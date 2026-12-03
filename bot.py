@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 async def fetch_sportwire_data(endpoint: str, params: dict = None):
     """Асинхронный GET-запрос к API SportWire."""
     url = f"https://api.sportwire.ru/v1/{endpoint}"
-    headers = {"X-API-Key": SPORTWIRE_API_KEY}
+    headers = {"x-api-key": SPORTWIRE_API_KEY}
     async with aiohttp.ClientSession() as session:
         async with session.get(url, headers=headers, params=params) as response:
             response.raise_for_status()
