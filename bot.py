@@ -20,9 +20,9 @@ TELEGRAM_TOKEN = "9077319001:AAH4f1YHqogXT7vtRq_CSSe1zw9uSJPEJ1c"
 YANDEX_API_KEY = "AQVN3qYAl04pd4eAt_pxLUOg1LCVCJyXN6chGnj4"
 SPORTWIRE_API_KEY = "sw_9b1f4778fc12b6fcf6b84c842260cc1ca38da89bab5975bc"
 
-FREE_LIMIT = 3          # Количество бесплатных запросов
-SUB_PRICE_STARS = 100   # Цена подписки в Telegram Stars (Звёздах)
-SUB_DAYS = 30           # Срок подписки в днях
+FREE_LIMIT = 3
+SUB_PRICE_STARS = 100
+SUB_DAYS = 30
 
 DB_PATH = "/data/users.db" if os.path.exists("/data") else "users.db"
 
@@ -39,7 +39,6 @@ main_keyboard = ReplyKeyboardMarkup(
     resize_keyboard=True
 )
 
-# --- РАБОТА С БАЗОЙ ДАННЫХ (SQLITE) ---
 def init_db():
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
@@ -65,7 +64,7 @@ def get_user(user_id: int):
     conn.close()
     return row
 
-def has_active_sub(sub_until_str: str | None) -> bool:
+def has_active_sub(sub_until_str):
     if not sub_until_str:
         return False
     try:
@@ -88,7 +87,6 @@ def activate_subscription(user_id: int, days: int):
         new_until = datetime.fromisoformat(sub_until_str) + timedelta(days=days)
     else:
         new_until = now + timedelta(days=days)
-    
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
     cursor.execute("UPDATE users SET sub_until = ? WHERE user_id = ?", (new_until.isoformat(), user_id))
@@ -96,7 +94,6 @@ def activate_subscription(user_id: int, days: int):
     conn.close()
     return new_until
 
-# --- ПОИСК КОЭФФИЦИЕНТОВ И СБОР ДАННЫХ ---
 def find_odds_block(data):
     if isinstance(data, dict):
         for key in ("odds", "markets", "bookmakers", "prices", "lines", "prematch_odds"):
@@ -117,11 +114,9 @@ def compact_match_data(raw_match: dict) -> dict:
     event = raw_match.get("event", {})
     details = raw_match.get("details", {})
     insights = raw_match.get("insights", {})
-    
     source = details if isinstance(details, dict) and details else event
     if isinstance(source, dict) and "data" in source and isinstance(source["data"], dict):
         source = source["data"]
-
     compact = {
         "id": event.get("id"),
         "tournament": source.get("tournament") or source.get("league") or event.get("tournament"),
@@ -130,14 +125,11 @@ def compact_match_data(raw_match: dict) -> dict:
         "away_team": source.get("away_team") or source.get("away") or event.get("away_team"),
         "stats": source.get("form") or source.get("standings") or source.get("h2h"),
     }
-
     odds = find_odds_block(raw_match)
     if odds:
         compact["odds"] = json.dumps(odds, ensure_ascii=False)[:2000]
-
     if insights:
         compact["insights"] = json.dumps(insights, ensure_ascii=False)[:1500]
-
     return compact
 
 async def get_football_data():
@@ -145,58 +137,47 @@ async def get_football_data():
     base_url = "https://" + "api.sportwire.ru/v1"
     events_url = f"{base_url}/events?sport=football&date={today}&limit=2"
     headers = {"x-api-key": SPORTWIRE_API_KEY}
-    
     async with aiohttp.ClientSession() as session:
         try:
             async with session.get(events_url, headers=headers, timeout=10) as response:
                 if response.status != 200:
                     return {"error": f"Ошибка API списка матчей: {response.status}"}
                 events_data = await response.json()
-            
             events_list = events_data if isinstance(events_data, list) else events_data.get("data", events_data.get("events", []))
             if not events_list:
                 return {"error": "На сегодня матчи не найдены."}
-
             detailed_matches = []
-            
             for event in events_list[:2]:
                 event_id = event.get("id")
                 match_info = {"event": event}
-                
                 if event_id:
                     async with session.get(f"{base_url}/event/{event_id}", headers=headers, timeout=10) as detail_resp:
                         if detail_resp.status == 200:
                             match_info["details"] = await detail_resp.json()
-                            
                     async with session.get(f"{base_url}/event/{event_id}/odds", headers=headers, timeout=10) as odds_resp:
                         if odds_resp.status == 200:
                             match_info["odds_endpoint"] = await odds_resp.json()
-
                     async with session.get(f"{base_url}/event/{event_id}/insights", headers=headers, timeout=10) as ins_resp:
                         if ins_resp.status == 200:
                             match_info["insights"] = await ins_resp.json()
-                            
                 detailed_matches.append(compact_match_data(match_info))
-                
             return detailed_matches
-            
         except Exception as e:
             return {"error": f"Ошибка сети: {str(e)}"}
 
 async def ask_yandex(prompt):
     url = "https://" + "ai.api.cloud.yandex.net/v1/chat/completions"
     headers = {
-        "Authorization": f"Api-Key {YANDEX_API_KEY}", 
+        "Authorization": f"Api-Key {YANDEX_API_KEY}",
         "Content-Type": "application/json"
     }
-    folder_id = "b1gse1995bf0dgp3nttb" 
+    folder_id = "b1gse1995bf0dgp3nttb"
     payload = {
         "model": f"gpt://{folder_id}/yandexgpt/latest",
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0.4,
         "max_tokens": 900
     }
-    
     async with aiohttp.ClientSession() as session:
         try:
             async with session.post(url, headers=headers, json=payload, timeout=30) as response:
@@ -208,7 +189,6 @@ async def ask_yandex(prompt):
         except Exception as e:
             return f"❌ Ошибка сети: {str(e)}"
 
-# --- ПЛАТЕЖИ (TELEGRAM STARS) ---
 async def send_subscription_invoice(message: Message):
     await message.answer_invoice(
         title="VIP-подписка на аналитику (30 дней)",
@@ -233,12 +213,10 @@ async def process_successful_payment(message: Message):
         parse_mode="Markdown"
     )
 
-# --- ОБРАБОТЧИКИ КОМАНД ---
 @dp.message(Command("start"))
 async def cmd_start(message: Message):
     free_used, sub_until = get_user(message.from_user.id)
     left = max(0, FREE_LIMIT - free_used)
-    
     welcome_text = (
         "👋 *Привет! Я бот спортивной аналитики.*\n\n"
         "⚽ Команда опытных аналитиков готовит для вас краткие и точные разборы футбольных матчей.\n"
@@ -254,3 +232,11 @@ async def cmd_start(message: Message):
 @dp.message(F.text == "👤 Мой статус")
 async def cmd_status(message: Message):
     free_used, sub_until = get_user(message.from_user.id)
+    if has_active_sub(sub_until):
+        formatted_date = datetime.fromisoformat(sub_until).strftime("%d.%m.%Y %H:%M")
+        await message.answer(f"💎 У вас активна *VIP-подписка* до {formatted_date}.", parse_mode="Markdown")
+    else:
+        left = max(0, FREE_LIMIT - free_used)
+        await message.answer(
+            f"📊 Статус: *Бесплатный доступ*\n"
+            f"🎁 Осталось бесплатных прогнозов: *{left} из {FREE_LIMIT}*\n\n"
