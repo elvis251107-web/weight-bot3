@@ -35,16 +35,24 @@ async def get_football_data():
             return {"error": f"Ошибка сети: {str(e)}"}
 
 # --- ФУНКЦИЯ ЗАПРОСА К DEEPSEEK ---
-async def ask_deepseek(prompt):
-    url = "https://api.deepseek.com/v1/chat/completions"
+async def ask_yandex(prompt):
+    # Адрес OpenAI-совместимого API Yandex
+    url = "https://ai.api.cloud.yandex.net/v1/chat/completions"
+    
     headers = {
-        "Authorization": f"Bearer {DEEPSEEK_API_KEY}",
+        "Authorization": f"Api-Key {YANDEX_API_KEY}", 
         "Content-Type": "application/json"
     }
+    
+    # Ваш ID каталога из ссылки
+    folder_id = "b1gse1995bf0dgp3nttb" 
+    
     payload = {
-        "model": "deepseek-chat",
+        # Формат модели для Yandex
+        "model": f"gpt://{folder_id}/yandexgpt/latest",
         "messages": [{"role": "user", "content": prompt}],
-        "temperature": 0.7
+        "temperature": 0.7,
+        "max_tokens": 1000
     }
     
     async with aiohttp.ClientSession() as session:
@@ -54,7 +62,8 @@ async def ask_deepseek(prompt):
                     data = await response.json()
                     return data['choices'][0]['message']['content']
                 else:
-                    return f"Ошибка ИИ: {response.status}"
+                    error_text = await response.text()
+                    return f"Ошибка ИИ (Yandex): {response.status} - {error_text}"
         except Exception as e:
             return f"Ошибка сети ИИ: {str(e)}"
 
