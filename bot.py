@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import os
 from datetime import datetime
 import aiohttp
 from aiogram import Bot, Dispatcher
@@ -12,10 +11,8 @@ TELEGRAM_TOKEN = "9077319001:AAH4f1YHqogXT7vtRq_CSSe1zw9uSJPEJ1c"
 YANDEX_API_KEY = "AQVN3qYAl04pd4eAt_pxLUOg1LCVCJyXN6chGnj4"
 SPORTWIRE_API_KEY = "sw_9b1f4778fc12b6fcf6b84c842260cc1ca38da89bab5975bc"
 
-# Настройка логирования
 logging.basicConfig(level=logging.INFO)
 
-# Инициализация бота и диспетчера
 bot = Bot(token=TELEGRAM_TOKEN)
 dp = Dispatcher()
 
@@ -29,24 +26,19 @@ async def get_football_data():
         try:
             async with session.get(url, headers=headers, timeout=10) as response:
                 if response.status == 200:
-                    data = await response.json()
-                    return data
-                else:
-                    return {"error": f"Ошибка API: {response.status}"}
+                    return await response.json()
+                return {"error": f"Ошибка API: {response.status}"}
         except Exception as e:
             return {"error": f"Ошибка сети: {str(e)}"}
 
 # --- ФУНКЦИЯ ЗАПРОСА К YANDEX GPT ---
 async def ask_yandex(prompt):
     url = "https://yandex.net"
-    
     headers = {
         "Authorization": f"Api-Key {YANDEX_API_KEY}", 
         "Content-Type": "application/json"
     }
-    
     folder_id = "b1gse1995bf0dgp3nttb" 
-    
     payload = {
         "model": f"gpt://{folder_id}/yandexgpt/latest",
         "messages": [{"role": "user", "content": prompt}],
@@ -60,9 +52,8 @@ async def ask_yandex(prompt):
                 if response.status == 200:
                     data = await response.json()
                     return data['choices'][0]['message']['content']
-                else:
-                    error_text = await response.text()
-                    return f"❌ Ошибка ИИ (Yandex): {response.status} - {error_text}"
+                error_text = await response.text()
+                return f"❌ Ошибка ИИ (Yandex): {response.status} - {error_text}"
         except Exception as e:
             return f"❌ Ошибка сети ИИ: {str(e)}"
 
@@ -83,7 +74,6 @@ async def cmd_start(message: Message):
 @dp.message(Command("analyze"))
 async def cmd_analyze(message: Message):
     await message.answer("⏳ Собираю данные о матчах... 🔍")
-    
     sport_data = await get_football_data()
     
     if "error" in sport_data:
@@ -100,10 +90,8 @@ async def cmd_analyze(message: Message):
     """
     
     await message.answer("🧠 Анализирую данные с помощью YandexGPT... ⚡")
-    
     ai_response = await ask_yandex(prompt)
-    
-    await message.answer(ai_response, parse_mode="Markdown")
+    await message.answer(ai_response)
 
 # --- ЗАПУСК ---
 async def main():
