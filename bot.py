@@ -1,4 +1,4 @@
-import asyncio, json, logging, os, sqlite3, aiohttp
+import asyncio, json, logging, os, random, sqlite3, aiohttp
 from datetime import datetime, timedelta
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
@@ -56,27 +56,34 @@ def set_sub(uid: int, days: int):
     conn.close()
     return new_until
 
-async def fetch_matches():
+async def fetch_random_matches():
     today = datetime.now().strftime("%Y-%m-%d")
-    url = "https://" + f"api.sportwire.ru/v1/events?sport=football&date={today}&limit=2"
+    url = "https://" + f"api.sportwire.ru/v1/events?sport=football&date={today}&limit=20"
     headers = {"x-api-key": SPORTWIRE_API_KEY}
     async with aiohttp.ClientSession() as s:
-        async with s.get(url, headers=headers, timeout=10) as r:
-            if r.status != 200: return None, f"Ошибка API: {r.status}"
-            data = await r.json()
+        try:
+            async with s.get(url, headers=headers, timeout=10) as r:
+                if r.status != 200: return None, f"Ошибка API: {r.status}"
+                data = await r.json()
+        except Exception as e:
+            return None, f"Ошибка сети: {str(e)}"
     events = data if isinstance(data, list) else data.get("data", data.get("events", []))
     if not events: return None, "На сегодня матчи не найдены."
-    return events[:2], None
+    picked = random.sample(events, min(2, len(events)))
+    return picked, None
 
 async def ask_yandex(prompt):
     url = "https://" + "ai.api.cloud.yandex.net/v1/chat/completions"
     headers = {"Authorization": f"Api-Key {YANDEX_API_KEY}", "Content-Type": "application/json"}
-    payload = {"model": "gpt://b1gse1995bf0dgp3nttb/yandexgpt/latest", "messages": [{"role": "user", "content": prompt}], "temperature": 0.4, "max_tokens": 700}
+    payload = {"model": "gpt://b1gse1995bf0dgp3nttb/yandexgpt/latest", "messages": [{"role": "user", "content": prompt}], "temperature": 0.4, "max_tokens": 500}
     async with aiohttp.ClientSession() as s:
-        async with s.post(url, headers=headers, json=payload, timeout=25) as r:
-            if r.status != 200: return f"Ошибка ИИ: {r.status}"
-            d = await r.json()
-            return d['choices'][0]['message']['content'].strip()
+        try:
+            async with s.post(url, headers=headers, json=payload, timeout=25) as r:
+                if r.status != 200: return f"Ошибка ИИ: {r.status}"
+                d = await r.json()
+                return d['choices'][0]['message']['content'].strip()
+        except Exception as e:
+            return f"Ошибка сети: {str(e)}"
 
 async def send_invoice(msg: Message):
     await msg.answer_invoice(title="VIP-подписка (30 дней)", description="Безлимитный доступ к прогнозам на 30 дней.", payload="vip_30", currency="XTR", prices=[LabeledPrice(label="VIP 30 дней", amount=SUB_PRICE_STARS)])
@@ -117,16 +124,16 @@ async def cmd_analyze(msg: Message):
         await msg.answer(f"🔒 Лимит ({FREE_LIMIT} прогнозов) исчерпан.")
         await send_invoice(msg)
         return
-    await msg.answer("⏳ Собираю данные...")
-    events, err = await fetch_matches()
+    await msg.answer("⏳ Подбираю матчи...")
+    events, err = await fetch_random_matches()
     if err:
         await msg.answer(f"❌ {err}")
         return
-    raw_str = json.dumps(events, ensure_ascii=False)[:4000]
-    prompt = f"Ты футбольный обозреватель. Из этих данных выпиши турнир, время, названия команд и составь краткий спортивный прогноз на каждый матч (без упоминания ставок, коэффициентов и букмекеров, без символов **):\n{raw_str}\n\nФормат:\n🏆 Лига: ...\n📅 Дата: ...\n⚽ Матч: Команда 1 — Команда 2\n🎯 Прогноз: ..."
+    raw_str = json.dumps(events, ensure_ascii=False)[:4500]
+    prompt = f"Из данных о футбольных матчах:\n{raw_str}\n\nВыведи каждый матч СТРОГО в одну строку по шаблону без лишних слов, пояснений и символов **:\nДата — Лига — Команда 1 — Команда 2 — Коэффициент на победу (если в данных нет цифры, пиши «кэф: н/д») — Победа [название команды-фаворита]\n\nПример:\n04.12 20:00 — Ла Лига — Алавес — Эспаньол — 2.15 — Победа Алавес"
     ans = await ask_yandex(prompt)
     await msg.answer(ans)
-    if not vip and "не могу обсуждать" not in ans:
+    if not vip and "не могу обсуждать" not in ans and not ans.startswith("Ошибка"):
         add_free_use(uid)
 
 async def main():
