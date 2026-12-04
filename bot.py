@@ -34,7 +34,7 @@ async def get_football_data():
         except Exception as e:
             return {"error": f"Ошибка сети: {str(e)}"}
 
-# --- ФУНКЦИЯ ЗАПРОСА К DEEPSEEK ---
+# --- ФУНКЦИЯ ЗАПРОСА К YANDEX GPT ---
 async def ask_yandex(prompt):
     # Адрес OpenAI-совместимого API Yandex
     url = "https://ai.api.cloud.yandex.net/v1/chat/completions"
@@ -63,24 +63,28 @@ async def ask_yandex(prompt):
                     return data['choices'][0]['message']['content']
                 else:
                     error_text = await response.text()
-                    return f"Ошибка ИИ (Yandex): {response.status} - {error_text}"
+                    return f"❌ Ошибка ИИ (Yandex): {response.status} - {error_text}"
         except Exception as e:
-            return f"Ошибка сети ИИ: {str(e)}"
+            return f"❌ Ошибка сети ИИ: {str(e)}"
 
 # --- ОБРАБОТЧИКИ КОМАНД ---
 @dp.message(Command("start"))
 async def cmd_start(message: Message):
     welcome_text = (
-        "👋 Привет! Я AI Sports Analytics бот.\n\n"
-        "Я умею анализировать футбольные матчи с помощью нейросети.\n"
-        "Нажми /analyze, чтобы получить прогноз на сегодняшние матчи (или на ближайшие).\n\n"
-        "⚠️ *Внимание!* Данный сервис предоставляет информационно-аналитические данные на основе статистики и алгоритмов ИИ. Сервис не является букмекерской конторой, не принимает ставки и не гарантирует выигрыш. Любое решение о ставке пользователь принимает самостоятельно и под свою ответственность."
+        "👋 *Привет! Я AI Sports Analytics бот.*\n\n"
+        "⚽ Я умею анализировать футбольные матчи с помощью нейросети YandexGPT.\n"
+        "📊 Нажми /analyze, чтобы получить прогноз на ближайшие матчи.\n\n"
+        "⚠️ *Внимание!*\n"
+        "Данный сервис предоставляет информационно-аналитические данные на основе статистики и алгоритмов ИИ. "
+        "Сервис не является букмекерской конторой, не принимает ставки и не гарантирует выигрыш. "
+        "Любое решение о ставке пользователь принимает самостоятельно и под свою ответственность. 🛡️"
     )
     await message.answer(welcome_text, parse_mode="Markdown")
 
-ai_response = await ask_yandex(prompt)
+@dp.message(Command("analyze"))
 async def cmd_analyze(message: Message):
-    await message.answer("⏳ Собираю данные о матчах...")
+    # ⚠️ ВАЖНО: все строки внутри функции должны иметь отступ (4 пробела)
+    await message.answer("⏳ Собираю данные о матчах... 🔍")
     
     # 1. Получаем данные
     sport_data = await get_football_data()
@@ -90,7 +94,6 @@ async def cmd_analyze(message: Message):
         return
         
     # 2. Формируем запрос для ИИ
-    # (Мы передаем сырые данные в текстовом виде, чтобы ИИ их проанализировал)
     prompt = f"""
     Ты профессиональный спортивный аналитик. 
     Вот данные о футбольных матчах (JSON):
@@ -100,17 +103,17 @@ async def cmd_analyze(message: Message):
     Напиши ответ в Telegram-стиле (кратко, по делу, с эмодзи).
     """
     
-    await message.answer("🧠 Анализирую данные с помощью DeepSeek...")
+    await message.answer("🧠 Анализирую данные с помощью YandexGPT... ⚡")
     
     # 3. Спрашиваем ИИ
-    ai_response = await ask_deepseek(prompt)
+    ai_response = await ask_yandex(prompt)
     
     # 4. Отправляем ответ
-    await message.answer(ai_response)
+    await message.answer(ai_response, parse_mode="Markdown")
 
 # --- ЗАПУСК ---
 async def main():
-    print("Бот запущен и готов к работе!")
+    print("🚀 Бот запущен и готов к работе!")
     await dp.start_polling(bot)
 
 if __name__ == "__main__":
