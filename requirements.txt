@@ -1,3 +1,6 @@
 python-telegram-bot>=21.0
 openai>=1.40
 aiohttp
+aiogram==3.4.1
+aiohttp==3.9.1
+python-dotenv==1.0.0
