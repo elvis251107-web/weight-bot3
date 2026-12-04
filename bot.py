@@ -78,7 +78,7 @@ async def cmd_start(message: Message):
     )
     await message.answer(welcome_text, parse_mode="Markdown")
 
-@dp.message(Command("analyze"))
+ai_response = await ask_yandex(prompt)
 async def cmd_analyze(message: Message):
     await message.answer("⏳ Собираю данные о матчах...")
     
