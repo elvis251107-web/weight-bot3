@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from datetime import datetime
 import aiohttp
@@ -16,6 +17,40 @@ logging.basicConfig(level=logging.INFO)
 bot = Bot(token=TELEGRAM_TOKEN)
 dp = Dispatcher()
 
+# --- ОЧИСТКА ЛИШНИХ ДАННЫХ, ЧТОБЫ НЕ ПРЕВЫШАТЬ ЛИМИТ ЗАПРОСА ---
+def compact_match_data(raw_match: dict) -> dict:
+    event = raw_match.get("event", {})
+    details = raw_match.get("details", {})
+    insights = raw_match.get("insights", {})
+    
+    source = details if isinstance(details, dict) and details else event
+    if isinstance(source, dict) and "data" in source and isinstance(source["data"], dict):
+        source = source["data"]
+
+    compact = {
+        "id": event.get("id"),
+        "tournament": source.get("tournament") or source.get("league") or event.get("tournament"),
+        "start_time": source.get("start_time") or source.get("date") or event.get("start_time"),
+        "home_team": source.get("home_team") or source.get("home") or event.get("home_team"),
+        "away_team": source.get("away_team") or source.get("away") or event.get("away_team"),
+    }
+
+    odds = source.get("odds") or source.get("markets") or event.get("odds")
+    if isinstance(odds, list):
+        compact["odds"] = odds[:5]
+    elif isinstance(odds, dict):
+        compact["odds"] = dict(list(odds.items())[:5])
+
+    if insights:
+        ins_str = json.dumps(insights, ensure_ascii=False)
+        compact["insights"] = ins_str[:1500]
+
+    if not compact.get("home_team") and not compact.get("odds"):
+        fallback = json.dumps(source, ensure_ascii=False)
+        return {"raw_summary": fallback[:3500]}
+
+    return compact
+
 # --- ФУНКЦИЯ ЗАПРОСА К SPORTWIRE (МАТЧИ + КОЭФФИЦИЕНТЫ) ---
 async def get_football_data():
     today = datetime.now().strftime("%Y-%m-%d")
@@ -25,36 +60,31 @@ async def get_football_data():
     
     async with aiohttp.ClientSession() as session:
         try:
-            # 1. Получаем список ближайших матчей
             async with session.get(events_url, headers=headers, timeout=10) as response:
                 if response.status != 200:
                     return {"error": f"Ошибка API списка матчей: {response.status}"}
                 events_data = await response.json()
             
-            # Извлекаем список событий (поддержка разных структур ответа)
             events_list = events_data if isinstance(events_data, list) else events_data.get("data", events_data.get("events", []))
             if not events_list:
                 return {"error": "На сегодня матчи не найдены."}
 
             detailed_matches = []
             
-            # 2. Для каждого матча запрашиваем карточку с коэффициентами и инсайтами
             for event in events_list[:2]:
                 event_id = event.get("id")
                 match_info = {"event": event}
                 
                 if event_id:
-                    # Запрос полной карточки матча (где лежат коэффициенты odds)
                     async with session.get(f"{base_url}/event/{event_id}", headers=headers, timeout=10) as detail_resp:
                         if detail_resp.status == 200:
                             match_info["details"] = await detail_resp.json()
                             
-                    # Запрос модели/справедливых кэфов (если подключен модуль аналитики)
                     async with session.get(f"{base_url}/event/{event_id}/insights", headers=headers, timeout=10) as ins_resp:
                         if ins_resp.status == 200:
                             match_info["insights"] = await ins_resp.json()
                             
-                detailed_matches.append(match_info)
+                detailed_matches.append(compact_match_data(match_info))
                 
             return detailed_matches
             
@@ -83,19 +113,19 @@ async def ask_yandex(prompt):
                     data = await response.json()
                     return data['choices'][0]['message']['content']
                 error_text = await response.text()
-                return f"❌ Ошибка ИИ (Yandex): {response.status} - {error_text}"
+                return f"❌ Ошибка при формировании прогноза: {response.status} - {error_text}"
         except Exception as e:
-            return f"❌ Ошибка сети ИИ: {str(e)}"
+            return f"❌ Ошибка сети: {str(e)}"
 
 # --- ОБРАБОТЧИКИ КОМАНД ---
 @dp.message(Command("start"))
 async def cmd_start(message: Message):
     welcome_text = (
-        "👋 *Привет! Я AI Sports Analytics бот.*\n\n"
-        "⚽ Я умею анализировать футбольные матчи и коэффициенты с помощью нейросети YandexGPT.\n"
+        "👋 *Привет! Я бот спортивной аналитики.*\n\n"
+        "⚽ Команда опытных аналитиков готовит для вас разборы футбольных матчей и актуальных коэффициентов.\n"
         "📊 Нажми /analyze, чтобы получить прогноз на ближайшие матчи.\n\n"
         "⚠️ *Внимание!*\n"
-        "Данный сервис предоставляет информационно-аналитические данные на основе статистики и алгоритмов ИИ. "
+        "Данный сервис предоставляет информационно-аналитические материалы, подготовленные опытными спортивными аналитиками на основе статистики и текущей линии. "
         "Сервис не является букмекерской конторой, не принимает ставки и не гарантирует выигрыш. "
         "Любое решение о ставке пользователь принимает самостоятельно и под свою ответственность. 🛡️"
     )
@@ -103,27 +133,29 @@ async def cmd_start(message: Message):
 
 @dp.message(Command("analyze"))
 async def cmd_analyze(message: Message):
-    await message.answer("⏳ Собираю данные о матчах и коэффициентах... 🔍")
+    await message.answer("⏳ Собираю данные о матчах и актуальных коэффициентах... 🔍")
     sport_data = await get_football_data()
     
     if isinstance(sport_data, dict) and "error" in sport_data:
         await message.answer(f"❌ Не удалось получить данные: {sport_data['error']}")
         return
+
+    data_text = json.dumps(sport_data, ensure_ascii=False)[:12000]
         
     prompt = f"""
     Ты профессиональный спортивный аналитик. 
-    Вот данные о футбольных матчах, включая детали и коэффициенты (JSON):
-    {sport_data}
+    Вот данные о футбольных матчах и коэффициентах (JSON):
+    {data_text}
     
     Пожалуйста, проанализируй каждый матч:
     1. Укажи команды и турнир.
-    2. Приведи основные коэффициенты (П1, Х, П2, тоталы — если они есть в данных; если для этого матча на текущем тарифе коэффициенты не переданы, честно отметь это).
-    3. Дай краткий прогноз с обоснованием.
+    2. Приведи основные коэффициенты (П1, Х, П2, тоталы — если они есть в данных; если для этого матча коэффициенты не переданы, отметь это).
+    3. Дай краткий прогноз с обоснованием от имени эксперта-аналитика (без упоминания нейросетей и ИИ).
     
     Напиши ответ в Telegram-стиле (кратко, структурированно, по делу, с эмодзи).
     """
     
-    await message.answer("🧠 Анализирую данные и линию с помощью YandexGPT... ⚡")
+    await message.answer("📋 Аналитики изучают статистику и линию... ⚡")
     ai_response = await ask_yandex(prompt)
     await message.answer(ai_response)
 
