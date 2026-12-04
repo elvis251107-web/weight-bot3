@@ -24,7 +24,6 @@ FREE_LIMIT = 3          # Количество бесплатных запрос
 SUB_PRICE_STARS = 100   # Цена подписки в Telegram Stars (Звёздах)
 SUB_DAYS = 30           # Срок подписки в днях
 
-# Путь к базе данных (если в Railway подключен Volume /data, сохраняем туда)
 DB_PATH = "/data/users.db" if os.path.exists("/data") else "users.db"
 
 logging.basicConfig(level=logging.INFO)
@@ -64,7 +63,7 @@ def get_user(user_id: int):
         conn.commit()
         row = (0, None)
     conn.close()
-    return row  # (free_used, sub_until)
+    return row
 
 def has_active_sub(sub_until_str: str | None) -> bool:
     if not sub_until_str:
@@ -215,7 +214,7 @@ async def send_subscription_invoice(message: Message):
         title="VIP-подписка на аналитику (30 дней)",
         description="Безлимитный доступ к прогнозам и разборам матчей от команды спортивных аналитиков на 30 дней.",
         payload="vip_sub_30_days",
-        currency="XTR",  # Валюта Telegram Stars
+        currency="XTR",
         prices=[LabeledPrice(label="Подписка на 30 дней", amount=SUB_PRICE_STARS)],
     )
 
@@ -250,3 +249,8 @@ async def cmd_start(message: Message):
         "Сервис не является букмекерской конторой, не принимает ставки и не гарантирует выигрыш. "
         "Любое решение о ставке пользователь принимает самостоятельно и под свою ответственность. 🛡️"
     )
+    await message.answer(welcome_text, parse_mode="Markdown", reply_markup=main_keyboard)
+
+@dp.message(F.text == "👤 Мой статус")
+async def cmd_status(message: Message):
+    free_used, sub_until = get_user(message.from_user.id)
