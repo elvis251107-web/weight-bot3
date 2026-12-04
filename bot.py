@@ -7,9 +7,9 @@ from aiogram.filters import Command
 from aiogram.types import Message
 
 # --- НАСТРОЙКИ (ВСТАВЬТЕ СВОИ КЛЮЧИ) ---
-TELEGRAM_TOKEN = live_6ee357d3_185848ddfa82ca42a5ed90568e4d1bd9
-DEEPSEEK_API_KEY = sk-YAFr5i1P8eOqW98URkI1xha1K1FCmbcf
-SPORTWIRE_API_KEY = sw_9b1f4778fc12b6fcf6b84c842260cc1ca38da89bab5975bc
+TELEGRAM_TOKEN = "ВАШ_ТОКЕН"
+DEEPSEEK_API_KEY = "ВАШ_КЛЮЧ"
+SPORTWIRE_API_KEY = "ВАШ_КЛЮЧ"
 
 # Настройка логирования
 logging.basicConfig(level=logging.INFO)
