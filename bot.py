@@ -1,12 +1,13 @@
 import asyncio
 import logging
 import os
+from datetime import datetime
 import aiohttp
-from aiogram import Bot, Dispatcher, types
+from aiogram import Bot, Dispatcher
 from aiogram.filters import Command
 from aiogram.types import Message
 
-# --- НАСТРОЙКИ (ВСТАВЬТЕ СВОИ КЛЮЧИ) ---
+# --- НАСТРОЙКИ ---
 TELEGRAM_TOKEN = "9077319001:AAH4f1YHqogXT7vtRq_CSSe1zw9uSJPEJ1c"
 YANDEX_API_KEY = "AQVN3qYAl04pd4eAt_pxLUOg1LCVCJyXN6chGnj4"
 SPORTWIRE_API_KEY = "sw_9b1f4778fc12b6fcf6b84c842260cc1ca38da89bab5975bc"
@@ -20,7 +21,8 @@ dp = Dispatcher()
 
 # --- ФУНКЦИЯ ЗАПРОСА К SPORTWIRE ---
 async def get_football_data():
-    url = "https://api.sportwire.ru/v1/events?sport=football&date=2026-08-02&limit=2"
+    today = datetime.now().strftime("%Y-%m-%d")
+    url = f"https://sportwire.ru{today}&limit=2"
     headers = {"x-api-key": SPORTWIRE_API_KEY}
     
     async with aiohttp.ClientSession() as session:
@@ -36,19 +38,16 @@ async def get_football_data():
 
 # --- ФУНКЦИЯ ЗАПРОСА К YANDEX GPT ---
 async def ask_yandex(prompt):
-    # Адрес OpenAI-совместимого API Yandex
-    url = "https://ai.api.cloud.yandex.net/v1/chat/completions"
+    url = "https://yandex.net"
     
     headers = {
         "Authorization": f"Api-Key {YANDEX_API_KEY}", 
         "Content-Type": "application/json"
     }
     
-    # Ваш ID каталога из ссылки
     folder_id = "b1gse1995bf0dgp3nttb" 
     
     payload = {
-        # Формат модели для Yandex
         "model": f"gpt://{folder_id}/yandexgpt/latest",
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0.7,
@@ -83,17 +82,14 @@ async def cmd_start(message: Message):
 
 @dp.message(Command("analyze"))
 async def cmd_analyze(message: Message):
-    # ⚠️ ВАЖНО: все строки внутри функции должны иметь отступ (4 пробела)
     await message.answer("⏳ Собираю данные о матчах... 🔍")
     
-    # 1. Получаем данные
     sport_data = await get_football_data()
     
     if "error" in sport_data:
         await message.answer(f"❌ Не удалось получить данные: {sport_data['error']}")
         return
         
-    # 2. Формируем запрос для ИИ
     prompt = f"""
     Ты профессиональный спортивный аналитик. 
     Вот данные о футбольных матчах (JSON):
@@ -105,10 +101,8 @@ async def cmd_analyze(message: Message):
     
     await message.answer("🧠 Анализирую данные с помощью YandexGPT... ⚡")
     
-    # 3. Спрашиваем ИИ
     ai_response = await ask_yandex(prompt)
     
-    # 4. Отправляем ответ
     await message.answer(ai_response, parse_mode="Markdown")
 
 # --- ЗАПУСК ---
