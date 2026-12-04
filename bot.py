@@ -56,6 +56,15 @@ def set_sub(uid: int, days: int):
     conn.close()
     return new_until
 
+def clean_match(obj):
+    if isinstance(obj, dict):
+        # Вырезаем только тяжелые массивы (события по минутам, составы), оставляя команды, дату и кэфы
+        skip = {"events", "incidents", "lineups", "players", "timeline", "comments", "shots"}
+        return {k: clean_match(v) for k, v in obj.items() if k not in skip}
+    if isinstance(obj, list):
+        return [clean_match(i) for i in obj[:5]]
+    return obj
+
 async def get_football_data():
     today = datetime.now().strftime("%Y-%m-%d")
     base_url = "https://" + "api.sportwire.ru/v1"
@@ -70,19 +79,12 @@ async def get_football_data():
             res = []
             for ev in events[:2]:
                 eid = ev.get("id")
-                src = ev
+                item = {"event": clean_match(ev)}
                 if eid:
                     async with session.get(f"{base_url}/event/{eid}", headers=headers, timeout=10) as r1:
                         if r1.status == 200:
-                            d = await r1.json()
-                            src = d.get("data", d) if isinstance(d, dict) else ev
-                res.append({
-                    "league": src.get("tournament") or src.get("league") or ev.get("tournament"),
-                    "time": src.get("start_time") or src.get("date") or ev.get("start_time"),
-                    "home": src.get("home_team") or src.get("home") or ev.get("home_team"),
-                    "away": src.get("away_team") or src.get("away") or ev.get("away_team"),
-                    "odds": str(src.get("odds") or src.get("markets") or "")[:1000]
-                })
+                            item["details"] = clean_match(await r1.json())
+                res.append(item)
             return res
         except Exception as e:
             return {"error": f"Ошибка сети: {str(e)}"}
@@ -147,7 +149,8 @@ async def cmd_analyze(msg: Message):
     if isinstance(data, dict) and "error" in data:
         await msg.answer(f"❌ {data['error']}")
         return
-    prompt = f"Ты спортивный аналитик. Проанализируй матчи:\n{json.dumps(data, ensure_ascii=False)}\n\nОтветь СТРОГО по шаблону без воды и символов **:\n🏆 Лига: [турнир]\n📅 Дата: [время]\n⚽ Матч: [Команда 1] — [Команда 2]\n📊 Коэффициенты: [П1/Х/П2 или «не предоставлены»]\n🎯 Прогноз: [исход] — [1 короткий аргумент]."
+    raw_json = json.dumps(data, ensure_ascii=False)[:15000]
+    prompt = f"Ты спортивный аналитик. Найди в JSON названия команд, лигу, дату/время и коэффициенты (если есть) и проанализируй матчи:\n{raw_json}\n\nОтветь СТРОГО по шаблону без воды и символов **:\n🏆 Лига: [турнир]\n📅 Дата: [дата и время]\n⚽ Матч: [Команда 1] — [Команда 2]\n📊 Коэффициенты: [П1/Х/П2 или «не предоставлены»]\n🎯 Прогноз: [исход] — [1 короткий аргумент]."
     await msg.answer("📋 Аналитики готовят выжимку... ⚡")
     ans = await ask_yandex(prompt)
     await msg.answer(ans)
