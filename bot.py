@@ -8,7 +8,7 @@ TELEGRAM_TOKEN = "9077319001:AAH4f1YHqogXT7vtRq_CSSe1zw9uSJPEJ1c"
 YANDEX_API_KEY = "AQVN3qYAl04pd4eAt_pxLUOg1LCVCJyXN6chGnj4"
 SPORTWIRE_API_KEY = "sw_9b1f4778fc12b6fcf6b84c842260cc1ca38da89bab5975bc"
 
-FREE_LIMIT = 3
+FREE_LIMIT = 10
 SUB_PRICE_STARS = 100
 SUB_DAYS = 30
 DB_PATH = "/data/users.db" if os.path.exists("/data") else "users.db"
@@ -139,7 +139,7 @@ async def cmd_analyze(msg: Message):
     used, sub = get_user(uid)
     vip = is_vip_active(sub)
     if not vip and used >= FREE_LIMIT:
-        await msg.answer(f"🔒 Бесплатный лимит ({FREE_LIMIT} прогноза) исчерпан. Оформите подписку:")
+        await msg.answer(f"🔒 Бесплатный лимит ({FREE_LIMIT} прогнозов) исчерпан. Оформите подписку:")
         await send_invoice(msg)
         return
     await msg.answer("⏳ Собираю данные о матчах... 🔍")
