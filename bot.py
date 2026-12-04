@@ -19,7 +19,7 @@ dp = Dispatcher()
 # --- ФУНКЦИЯ ЗАПРОСА К SPORTWIRE ---
 async def get_football_data():
     today = datetime.now().strftime("%Y-%m-%d")
-    url = f"https://sportwire.ru{today}&limit=2"
+    url = "https://" + "api.sportwire.ru/v1/events?sport=football&date=" + today + "&limit=2"
     headers = {"x-api-key": SPORTWIRE_API_KEY}
     
     async with aiohttp.ClientSession() as session:
@@ -33,7 +33,7 @@ async def get_football_data():
 
 # --- ФУНКЦИЯ ЗАПРОСА К YANDEX GPT ---
 async def ask_yandex(prompt):
-    url = "https://yandex.net"
+    url = "https://" + "ai.api.cloud.yandex.net/v1/chat/completions"
     headers = {
         "Authorization": f"Api-Key {YANDEX_API_KEY}", 
         "Content-Type": "application/json"
