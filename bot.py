@@ -56,14 +56,24 @@ def set_sub(uid: int, days: int):
     conn.close()
     return new_until
 
-def clean_match(obj):
-    if isinstance(obj, dict):
-        # Убираем тяжелые массивы и букмекерские блоки, на которые срабатывает цензор YandexGPT
-        skip = {"events", "incidents", "lineups", "players", "timeline", "comments", "shots", "odds", "bookmakers", "markets", "prices", "lines"}
-        return {k: clean_match(v) for k, v in obj.items() if k not in skip}
-    if isinstance(obj, list):
-        return [clean_match(i) for i in obj[:4]]
-    return obj
+def parse_name(val):
+    if isinstance(val, dict):
+        return val.get("name") or val.get("title") or str(val)
+    return str(val) if val else ""
+
+def extract_odds_str(obj):
+    if not isinstance(obj, dict): return ""
+    for k in ("odds", "markets", "bookmakers", "prices", "lines", "prematch_odds"):
+        val = obj.get(k)
+        if val:
+            s = json.dumps(val, ensure_ascii=False)
+            if len(s) > 4:
+                return s[:120] + ("..." if len(s) > 120 else "")
+    for v in obj.values():
+        if isinstance(v, dict):
+            res = extract_odds_str(v)
+            if res: return res
+    return ""
 
 async def get_football_data():
     today = datetime.now().strftime("%Y-%m-%d")
@@ -76,32 +86,43 @@ async def get_football_data():
                 data = await r.json()
             events = data if isinstance(data, list) else data.get("data", data.get("events", []))
             if not events: return {"error": "На сегодня матчи не найдены."}
-            res = []
+            matches = []
             for ev in events[:2]:
                 eid = ev.get("id")
-                item = {"event": clean_match(ev)}
+                det = {}
                 if eid:
                     async with session.get(f"{base_url}/event/{eid}", headers=headers, timeout=10) as r1:
                         if r1.status == 200:
-                            item["details"] = clean_match(await r1.json())
-                res.append(item)
-            return res
+                            d = await r1.json()
+                            det = d.get("data", d) if isinstance(d, dict) else {}
+                src = det if det else ev
+                league = parse_name(src.get("tournament") or src.get("league") or ev.get("tournament") or "Футбол")
+                date_str = str(src.get("start_time") or src.get("starts_at") or src.get("date") or ev.get("start_time") or "Сегодня")
+                home = parse_name(src.get("home_team") or src.get("home") or ev.get("home_team"))
+                away = parse_name(src.get("away_team") or src.get("away") or ev.get("away_team"))
+                if not home and isinstance(src.get("teams"), list) and len(src["teams"]) >= 2:
+                    home = parse_name(src["teams"][0])
+                    away = parse_name(src["teams"][1])
+                odds = extract_odds_str(src) or extract_odds_str(ev) or "нет в текущем тарифе API"
+                matches.append({"league": league, "date": date_str, "home": home or "Команда 1", "away": away or "Команда 2", "odds": odds, "raw": str(ev)[:400]})
+            return matches
         except Exception as e:
             return {"error": f"Ошибка сети: {str(e)}"}
 
-async def ask_yandex(prompt):
+async def ask_yandex_match(league: str, home: str, away: str):
     url = "https://" + "ai.api.cloud.yandex.net/v1/chat/completions"
     headers = {"Authorization": f"Api-Key {YANDEX_API_KEY}", "Content-Type": "application/json"}
-    payload = {"model": "gpt://b1gse1995bf0dgp3nttb/yandexgpt/latest", "messages": [{"role": "user", "content": prompt}], "temperature": 0.4, "max_tokens": 900}
+    prompt = f"Ты футбольный эксперт. Напиши краткий спортивный прогноз на матч {home} — {away} (турнир: {league}). Укажи наиболее вероятный исход (например: Победа {home}, Ничья или Тотал больше 2.5) и 1-2 коротких предложения с обоснованием по классу и стилю игры команд. Пиши кратко, без символов ** и без упоминания ставок или нейросетей."
+    payload = {"model": "gpt://b1gse1995bf0dgp3nttb/yandexgpt/latest", "messages": [{"role": "user", "content": prompt}], "temperature": 0.5, "max_tokens": 300}
     async with aiohttp.ClientSession() as session:
         try:
-            async with session.post(url, headers=headers, json=payload, timeout=30) as r:
+            async with session.post(url, headers=headers, json=payload, timeout=25) as r:
                 if r.status == 200:
                     d = await r.json()
-                    return d['choices'][0]['message']['content']
-                return f"❌ Ошибка аналитики: {r.status}"
+                    return d['choices'][0]['message']['content'].strip()
+                return f"Ошибка анализа ({r.status})"
         except Exception as e:
-            return f"❌ Ошибка сети: {str(e)}"
+            return f"Ошибка сети ({str(e)})"
 
 async def send_invoice(msg: Message):
     await msg.answer_invoice(title="VIP-подписка (30 дней)", description="Безлимитный доступ к прогнозам на 30 дней.", payload="vip_30", currency="XTR", prices=[LabeledPrice(label="VIP 30 дней", amount=SUB_PRICE_STARS)])
@@ -114,6 +135,14 @@ async def pre_checkout(q: PreCheckoutQuery):
 async def paid(msg: Message):
     until = set_sub(msg.from_user.id, SUB_DAYS)
     await msg.answer(f"✅ Оплата прошла! VIP-подписка активна до {until.strftime('%d.%m.%Y %H:%M')}.")
+
+@dp.message(Command("raw"))
+async def cmd_raw(msg: Message):
+    data = await get_football_data()
+    if isinstance(data, list) and data:
+        await msg.answer(f"Сырые поля матча:\n{data[0]['raw']}")
+    else:
+        await msg.answer(str(data))
 
 @dp.message(Command("start"))
 async def cmd_start(msg: Message):
@@ -145,16 +174,17 @@ async def cmd_analyze(msg: Message):
         await send_invoice(msg)
         return
     await msg.answer("⏳ Собираю данные о матчах... 🔍")
-    data = await get_football_data()
-    if isinstance(data, dict) and "error" in data:
-        await msg.answer(f"❌ {data['error']}")
+    matches = await get_football_data()
+    if isinstance(matches, dict) and "error" in matches:
+        await msg.answer(f"❌ {matches['error']}")
         return
-    raw_json = json.dumps(data, ensure_ascii=False)[:10000]
-    prompt = f"Ты спортивный журналист и футбольный обозреватель. Изучи статистику матчей из JSON и составь краткий спортивный обзор:\n{raw_json}\n\nОформи ответ СТРОГО по шаблону без воды и символов **:\n🏆 Лига: [название турнира]\n📅 Дата: [дата и время матча]\n⚽ Матч: [Команда 1] — [Команда 2]\n🎯 Ожидаемый исход: [наиболее вероятный результат, например Победа Команды 1 или Тотал больше 2.5] — [1 короткий аргумент по силе и форме команд]."
     await msg.answer("📋 Аналитики готовят выжимку... ⚡")
-    ans = await ask_yandex(prompt)
-    await msg.answer(ans)
-    if not vip and not ans.startswith("❌") and "не могу обсуждать" not in ans:
+    blocks = []
+    for m in matches:
+        forecast = await ask_yandex_match(m["league"], m["home"], m["away"])
+        blocks.append(f"🏆 Лига: {m['league']}\n📅 Дата: {m['date']}\n⚽ Матч: {m['home']} — {m['away']}\n📊 Коэффициенты: {m['odds']}\n🎯 Прогноз: {forecast}")
+    await msg.answer("\n\n".join(blocks))
+    if not vip:
         add_free_use(uid)
         await msg.answer(f"ℹ️ Осталось бесплатных прогнозов: {max(0, FREE_LIMIT - used - 1)} из {FREE_LIMIT}.")
 
@@ -164,3 +194,4 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
+
