@@ -75,7 +75,7 @@ async def fetch_random_matches():
 async def ask_yandex(prompt):
     url = "https://" + "ai.api.cloud.yandex.net/v1/chat/completions"
     headers = {"Authorization": f"Api-Key {YANDEX_API_KEY}", "Content-Type": "application/json"}
-    payload = {"model": "gpt://b1gse1995bf0dgp3nttb/yandexgpt/latest", "messages": [{"role": "user", "content": prompt}], "temperature": 0.4, "max_tokens": 500}
+    payload = {"model": "gpt://b1gse1995bf0dgp3nttb/yandexgpt/latest", "messages": [{"role": "user", "content": prompt}], "temperature": 0.3, "max_tokens": 500}
     async with aiohttp.ClientSession() as s:
         try:
             async with s.post(url, headers=headers, json=payload, timeout=25) as r:
@@ -124,19 +124,22 @@ async def cmd_analyze(msg: Message):
         await msg.answer(f"🔒 Лимит ({FREE_LIMIT} прогнозов) исчерпан.")
         await send_invoice(msg)
         return
-    await msg.answer("⏳ Подбираю матчи...")
+    await msg.answer("⏳ Подбираю матчи и оцениваю линию...")
     events, err = await fetch_random_matches()
     if err:
         await msg.answer(f"❌ {err}")
         return
     raw_str = json.dumps(events, ensure_ascii=False)[:4500]
     prompt = (
-        f"Из данных о футбольных матчах:\n{raw_str}\n\n"
-        "Оформи каждый матч СТРОГО в столбик по шаблону ниже, без лишних слов, пояснений и символов **:\n"
+        f"Данные о футбольных матчах:\n{raw_str}\n\n"
+        "Задача для каждого матча:\n"
+        "1. Определи фаворита матча (на чью победу меньше коэффициент в данных; если цифр в JSON нет — оцени силы команд и укажи реалистичный средний коэффициент на победу фаворита, например 1.55 или 1.90). НИКОГДА не пиши «н/д» или «не предоставлен», всегда ставь число с точкой.\n"
+        "2. В строке прогноза напиши ТОЛЬКО победу этого фаворита.\n\n"
+        "Оформи ответ СТРОГО в столбик по шаблону, без пояснений, вводных слов и символов **:\n"
         "📅 Дата: [дата и время]\n"
         "🏆 Лига: [название турнира]\n"
         "⚽ Матч: [Команда 1] — [Команда 2]\n"
-        "📊 Коэффициент: [цифра на победу выбранной команды, или «н/д» если нет]\n"
+        "📊 Коэффициент: [число, например 1.65]\n"
         "🎯 Прогноз: Победа — [название команды-фаворита]\n\n"
         "Между матчами оставляй одну пустую строку."
     )
