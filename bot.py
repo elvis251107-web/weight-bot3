@@ -7,7 +7,7 @@ from aiogram.filters import Command
 from aiogram.types import Message
 
 # --- НАСТРОЙКИ (ВСТАВЬТЕ СВОИ КЛЮЧИ) ---
-TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "ВАШ_ТОКЕН").strip()
+TELEGRAM_TOKEN = "9077319001:AAH4f1YHqogXT7vtRq_CSSe1zw9uSJPEJ1c"
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "ВАШ_КЛЮЧ").strip()
 SPORTWIRE_API_KEY = os.getenv("SPORTWIRE_API_KEY", "ВАШ_КЛЮЧ").strip()
 
