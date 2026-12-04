@@ -9,7 +9,7 @@ from aiogram.types import Message
 # --- НАСТРОЙКИ (ВСТАВЬТЕ СВОИ КЛЮЧИ) ---
 TELEGRAM_TOKEN = "9077319001:AAH4f1YHqogXT7vtRq_CSSe1zw9uSJPEJ1c"
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "ВАШ_КЛЮЧ").strip()
-SPORTWIRE_API_KEY = os.getenv("SPORTWIRE_API_KEY", "ВАШ_КЛЮЧ").strip()
+SPORTWIRE_API_KEY = "sw_9b1f4778fc12b6fcf6b84c842260cc1ca38da89bab5975bc"
 
 # Настройка логирования
 logging.basicConfig(level=logging.INFO)
