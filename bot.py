@@ -58,11 +58,11 @@ def set_sub(uid: int, days: int):
 
 def clean_match(obj):
     if isinstance(obj, dict):
-        # Вырезаем только тяжелые массивы (события по минутам, составы), оставляя команды, дату и кэфы
-        skip = {"events", "incidents", "lineups", "players", "timeline", "comments", "shots"}
+        # Убираем тяжелые массивы и букмекерские блоки, на которые срабатывает цензор YandexGPT
+        skip = {"events", "incidents", "lineups", "players", "timeline", "comments", "shots", "odds", "bookmakers", "markets", "prices", "lines"}
         return {k: clean_match(v) for k, v in obj.items() if k not in skip}
     if isinstance(obj, list):
-        return [clean_match(i) for i in obj[:5]]
+        return [clean_match(i) for i in obj[:4]]
     return obj
 
 async def get_football_data():
@@ -149,12 +149,12 @@ async def cmd_analyze(msg: Message):
     if isinstance(data, dict) and "error" in data:
         await msg.answer(f"❌ {data['error']}")
         return
-    raw_json = json.dumps(data, ensure_ascii=False)[:15000]
-    prompt = f"Ты спортивный аналитик. Найди в JSON названия команд, лигу, дату/время и коэффициенты (если есть) и проанализируй матчи:\n{raw_json}\n\nОтветь СТРОГО по шаблону без воды и символов **:\n🏆 Лига: [турнир]\n📅 Дата: [дата и время]\n⚽ Матч: [Команда 1] — [Команда 2]\n📊 Коэффициенты: [П1/Х/П2 или «не предоставлены»]\n🎯 Прогноз: [исход] — [1 короткий аргумент]."
+    raw_json = json.dumps(data, ensure_ascii=False)[:10000]
+    prompt = f"Ты спортивный журналист и футбольный обозреватель. Изучи статистику матчей из JSON и составь краткий спортивный обзор:\n{raw_json}\n\nОформи ответ СТРОГО по шаблону без воды и символов **:\n🏆 Лига: [название турнира]\n📅 Дата: [дата и время матча]\n⚽ Матч: [Команда 1] — [Команда 2]\n🎯 Ожидаемый исход: [наиболее вероятный результат, например Победа Команды 1 или Тотал больше 2.5] — [1 короткий аргумент по силе и форме команд]."
     await msg.answer("📋 Аналитики готовят выжимку... ⚡")
     ans = await ask_yandex(prompt)
     await msg.answer(ans)
-    if not vip and not ans.startswith("❌"):
+    if not vip and not ans.startswith("❌") and "не могу обсуждать" not in ans:
         add_free_use(uid)
         await msg.answer(f"ℹ️ Осталось бесплатных прогнозов: {max(0, FREE_LIMIT - used - 1)} из {FREE_LIMIT}.")
 
